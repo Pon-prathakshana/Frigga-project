@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+/* ScamSense design tokens.
+   Each colour becomes a Tailwind class, e.g. bg-navy, text-primary, bg-page. */
+@theme {
+  --color-navy: #0f172a;
+  --color-navy-light: #1e293b;
+  --color-page: #f8fafc;
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
+  --color-primary-soft: #eef2ff;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    @apply bg-page text-slate-800 font-sans;
+  }
+
+  /* A clear focus ring for keyboard users on every interactive element */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  /* Dim the page behind native <dialog> modals */
+  dialog::backdrop {
+    background: rgb(15 23 42 / 0.55);
+  }
+
+  /* Stop the page behind an open modal or drawer from scrolling */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+}
