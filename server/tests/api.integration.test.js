@@ -206,6 +206,191 @@ describe("API integration (MongoDB test database)", { skip: skipReason }, () => 
     await assert.doesNotReject(make(100).validate());
     await assert.doesNotReject(make(0).validate());
   });
+
+  // ---------- Recruitment Transparency Check ----------
+
+  const ppoOffer = {
+    companyName: "",
+    jobTitle: "Software Intern",
+    jobDescription:
+      "Congratulations! You have been selected for our hybrid internship. " +
+      "A pre-placement offer (PPO) may follow based on performance. " +
+      "Contact priya.sharma@gmail.com or +91 98765 43210.\n\n" +
+      "Regards,\nHR Team\n\nFICTIONAL SAMPLE — NOT AN ACTUAL OFFER",
+  };
+  let ppoId;
+
+  it("POST /api/analyze returns transparency and isSampleContent (penalty only, no suspicious content)", async () => {
+    const { status, body } = await request("POST", "/api/analyze", ppoOffer);
+
+    assert.equal(status, 200);
+    // Version 2: company (15) + recruiter (5) + website (5) missing; contact present
+    assert.equal(body.data.suspiciousContentScore, 0);
+    assert.equal(body.data.transparencyPenalty, 25);
+    assert.equal(body.data.score, 25);
+    assert.equal(body.data.riskLevel, "Low Risk");
+    assert.equal(body.data.isSampleContent, true);
+    assert.equal(body.data.transparency.status, "Insufficient Information");
+    assert.equal(body.data.transparency.checks.length, 4);
+    assert.ok(body.data.transparency.recommendations.length > 0);
+    assert.match(body.data.transparency.note, /does not establish employer authenticity/);
+
+    ppoId = body.data.id;
+  });
+
+  it("stores the transparency result without the description or any found contact values", async () => {
+    const saved = await Analysis.findById(ppoId).lean();
+    const json = JSON.stringify(saved);
+
+    assert.equal(saved.isSampleContent, true);
+    assert.equal(saved.transparency.status, "Insufficient Information");
+    assert.equal(saved.jobDescription, undefined);
+    assert.ok(!json.includes("priya.sharma"));
+    assert.ok(!json.includes("98765"));
+    assert.ok(!json.includes("hybrid internship"));
+  });
+
+  it("GET /api/history/:id returns the stored transparency result", async () => {
+    const { status, body } = await request("GET", `/api/history/${ppoId}`);
+
+    assert.equal(status, 200);
+    assert.equal(body.data.isSampleContent, true);
+    assert.equal(body.data.transparency.status, "Insufficient Information");
+    assert.deepEqual(
+      body.data.transparency.checks.map((check) => check.id),
+      ["companyName", "recruiter", "contactInfo", "website"]
+    );
+  });
+
+  it("records saved before this feature are returned with transparency null", async () => {
+    // Insert directly, without the new fields, like an older record
+    const now = new Date();
+    const { insertedId } = await Analysis.collection.insertOne({
+      companyName: "Older Record Co",
+      jobTitle: "Intern",
+      riskScore: 10,
+      riskLevel: "Low Risk",
+      warnings: [],
+      recommendations: [],
+      disclaimer: "test",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const one = await request("GET", `/api/history/${insertedId}`);
+    assert.equal(one.status, 200);
+    assert.equal(one.body.data.transparency, null);
+    assert.equal(one.body.data.isSampleContent, false);
+
+    const list = await request("GET", "/api/history");
+    const older = list.body.data.find((item) => item.id === insertedId.toString());
+    assert.equal(older.transparency, null);
+    assert.equal(older.isSampleContent, false);
+  });
+
+  // ---------- Scoring version 2 ----------
+
+  const v2Offer = {
+    companyName: "Northwind Analytics",
+    jobTitle: "Data Intern",
+    recruiterEmail: "asha.rao@northwind-careers-hr.com",
+    companyWebsite: "https://www.northwind-analytics.com",
+    jobDescription:
+      "We are happy to inform you that you have been selected for the Data Intern role after reviewing your resume. " +
+      "Please pay the refundable training charges of Rs 2,500 via UPI to confirm your joining. " +
+      "Install AnyDesk so our HR team can verify your documents.\n\nRegards,\nAsha Rao",
+  };
+  let v2Id;
+
+  it("POST /api/analyze returns the version 2 breakdown and sender observations", async () => {
+    const { status, body } = await request("POST", "/api/analyze", v2Offer);
+
+    assert.equal(status, 200);
+    assert.equal(body.data.scoringVersion, 2);
+    // payment group 35 + remote access 30 + domain mismatch 20 = 85
+    assert.equal(body.data.suspiciousContentScore, 85);
+    assert.equal(typeof body.data.transparencyPenalty, "number");
+    assert.equal(body.data.score, Math.min(100, 85 + body.data.transparencyPenalty));
+    assert.equal(body.data.riskLevel, "High Risk");
+    assert.match(body.data.scoreExplanation, /not confirmed fraud/);
+
+    const uncounted = body.data.warnings.filter((warning) => warning.counted === false);
+    assert.ok(uncounted.length >= 1, "the UPI warning overlaps the fee warning");
+    assert.ok(uncounted.every((warning) => warning.points === 0));
+
+    // The live response may show the domains...
+    assert.equal(body.data.senderAnalysis.emailDomain, "northwind-careers-hr.com");
+    assert.ok(body.data.senderAnalysis.observations.length > 0);
+
+    v2Id = body.data.id;
+  });
+
+  it("stores the version 2 summary without the email, website, domains or description", async () => {
+    const saved = await Analysis.findById(v2Id).lean();
+    const json = JSON.stringify(saved);
+
+    assert.equal(saved.scoringVersion, 2);
+    assert.equal(saved.suspiciousContentScore, 85);
+    assert.equal(typeof saved.transparencyPenalty, "number");
+    assert.ok(saved.senderAnalysis.observations.length > 0);
+
+    assert.equal(saved.recruiterEmail, undefined);
+    assert.equal(saved.companyWebsite, undefined);
+    assert.equal(saved.jobDescription, undefined);
+    assert.ok(!json.includes("asha.rao"));
+    assert.ok(!json.includes("northwind-careers-hr"));
+    assert.ok(!json.includes("northwind-analytics.com"));
+    assert.ok(!json.includes("verify your documents"));
+  });
+
+  it("GET /api/history/:id returns the stored version 2 fields", async () => {
+    const { status, body } = await request("GET", `/api/history/${v2Id}`);
+
+    assert.equal(status, 200);
+    assert.equal(body.data.scoringVersion, 2);
+    assert.equal(body.data.suspiciousContentScore, 85);
+    assert.ok(body.data.senderAnalysis.observations.every((item) => item.code && item.message));
+    assert.equal(body.data.senderAnalysis.emailDomain, undefined);
+  });
+
+  it("a version 1 record is returned as version 1 and is not recalculated", async () => {
+    const now = new Date();
+    const { insertedId } = await Analysis.collection.insertOne({
+      companyName: "Legacy Co",
+      jobTitle: "",
+      riskScore: 35,
+      riskLevel: "Moderate Risk",
+      warnings: [{ rule: "Upfront fees or deposits", matchedPhrase: "registration fee", points: 35, explanation: "", recommendation: "" }],
+      recommendations: [],
+      disclaimer: "test",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const { body } = await request("GET", `/api/history/${insertedId}`);
+    assert.equal(body.data.scoringVersion, 1);
+    assert.equal(body.data.riskScore, 35);
+    assert.equal(body.data.suspiciousContentScore, null);
+    assert.equal(body.data.transparencyPenalty, null);
+    assert.equal(body.data.senderAnalysis, null);
+    assert.equal(body.data.warnings[0].counted, true);
+
+    const stored = await Analysis.collection.findOne({ _id: insertedId });
+    assert.equal(stored.scoringVersion, undefined, "reading must not write a version");
+  });
+
+  it("the dashboard still works with version 1 and version 2 records together", async () => {
+    const { status, body } = await request("GET", "/api/dashboard/stats");
+    assert.equal(status, 200);
+    assert.equal(body.data.totalAnalyses, await Analysis.countDocuments());
+  });
+
+  it("POST /api/analyze rejects unexpected fields without saving", async () => {
+    const before = await Analysis.countDocuments();
+    const { status } = await request("POST", "/api/analyze", { jobDescription: "text", extra: 1 });
+    assert.equal(status, 400);
+    assert.equal(await Analysis.countDocuments(), before);
+  });
 });
 
 // Always close the connection so `npm test` exits on its own

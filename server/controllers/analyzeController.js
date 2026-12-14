@@ -1,14 +1,15 @@
 import Analysis from "../models/Analysis.js";
-import { analyzeJobOffer } from "../utils/scamDetector.js";
+import { assessRisk } from "../utils/riskAssessment.js";
 import { validateAnalysisInput } from "../utils/validateAnalysisInput.js";
 import { redactWarnings } from "../utils/redactSensitive.js";
+import { logError } from "../utils/logger.js";
 
 /**
  * POST /api/analyze
- * Body: { companyName?, jobTitle?, jobDescription }
+ * Body: { jobDescription, companyName?, jobTitle?, recruiterEmail?, companyWebsite? }
  */
 export const analyzeJobDescription = async (req, res) => {
-  // 1. Validate the input
+  // 1. Validate the input (strict: unknown fields and non-text values are rejected)
   const { isValid, errors, data } = validateAnalysisInput(req.body);
 
   if (!isValid) {
@@ -19,32 +20,40 @@ export const analyzeJobDescription = async (req, res) => {
     });
   }
 
-  // 2. Run the rule-based analysis
+  // 2. Run the analysis (scoring version 2):
+  //    suspicious content + transparency penalty = overall score
   let result;
   try {
-    result = analyzeJobOffer(data.jobDescription);
+    result = assessRisk(data);
   } catch (error) {
-    console.error("Error analyzing job offer:", error);
+    logError("Error analyzing job offer", error);
     return res.status(500).json({
       success: false,
       message: "Something went wrong while analyzing the job offer",
     });
   }
 
-  // 3. Save it to MongoDB.
-  //    The job description itself is NOT saved, and warning phrases are redacted.
+  // 3. Save a SUMMARY to MongoDB.
+  //    Not saved: the job description, the recruiter email, the website, or
+  //    the domains found. Warning phrases are redacted.
   try {
     const saved = await Analysis.create({
       companyName: data.companyName,
       jobTitle: data.jobTitle,
+      scoringVersion: result.scoringVersion,
       riskScore: result.score,
       riskLevel: result.riskLevel,
+      suspiciousContentScore: result.suspiciousContentScore,
+      transparencyPenalty: result.transparencyPenalty,
       warnings: redactWarnings(result.warnings),
       recommendations: result.recommendations,
       disclaimer: result.disclaimer,
+      transparency: result.transparency,
+      senderAnalysis: { observations: result.senderAnalysis.observations },
+      isSampleContent: result.isSampleContent,
     });
 
-    // 4. Send the result (same fields as before, plus the database id)
+    // 4. Send the full result back to the person who submitted it
     return res.status(200).json({
       success: true,
       data: {
@@ -56,7 +65,7 @@ export const analyzeJobDescription = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Error saving analysis:", error);
+    logError("Error saving analysis", error);
     return res.status(500).json({
       success: false,
       message: "Analysis could not be saved. Please try again later.",

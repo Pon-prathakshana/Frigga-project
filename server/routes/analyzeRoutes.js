@@ -2,9 +2,15 @@ import { Router } from "express";
 
 import { analyzeJobDescription } from "../controllers/analyzeController.js";
 
-const router = Router();
+/**
+ * POST /api/analyze
+ * @param {Function} [limiter] - rate-limiting middleware applied before the controller
+ */
+export default function createAnalyzeRoutes(limiter) {
+  const router = Router();
+  const middleware = limiter ? [limiter] : [];
 
-// POST /api/analyze
-router.post("/", analyzeJobDescription);
+  router.post("/", ...middleware, analyzeJobDescription);
 
-export default router;
+  return router;
+}

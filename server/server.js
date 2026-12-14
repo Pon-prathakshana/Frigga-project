@@ -3,8 +3,13 @@ import "dotenv/config";
 
 import app from "./app.js";
 import { connectDB } from "./config/db.js";
+import { logError } from "./utils/logger.js";
 
 const PORT = process.env.PORT || 5000;
+
+// Local demonstration app: listen on the loopback address only, so the API
+// is not reachable from other devices on the network.
+const HOST = process.env.HOST || "127.0.0.1";
 
 async function startServer() {
   try {
@@ -12,11 +17,11 @@ async function startServer() {
     await connectDB();
 
     // 2. Only then start accepting requests
-    app.listen(PORT, () => {
-      console.log(`ScamSense server running on http://localhost:${PORT}`);
+    app.listen(PORT, HOST, () => {
+      console.log(`ScamSense server running on http://${HOST}:${PORT}`);
     });
   } catch (error) {
-    console.error("Could not connect to MongoDB:", error.message);
+    logError("Could not connect to MongoDB", error);
     console.error("Is the MongoDB service running, and is MONGO_URI in server/.env correct?");
     process.exit(1);
   }

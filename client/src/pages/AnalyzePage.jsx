@@ -8,6 +8,9 @@ import {
   ShieldCheck,
   ListChecks,
   Highlighter,
+  FileSearch,
+  Calculator,
+  AtSign,
 } from "lucide-react";
 
 import PageHeader from "../components/PageHeader.jsx";
@@ -15,6 +18,12 @@ import Card from "../components/Card.jsx";
 import RiskGauge from "../components/RiskGauge.jsx";
 import RiskBadge from "../components/RiskBadge.jsx";
 import WarningCard from "../components/WarningCard.jsx";
+import TransparencyCheck from "../components/TransparencyCheck.jsx";
+import SampleContentBadge from "../components/SampleContentBadge.jsx";
+import ScoreBreakdown from "../components/ScoreBreakdown.jsx";
+import SenderObservations from "../components/SenderObservations.jsx";
+import { validateCompanyWebsite, validateRecruiterEmail } from "../utils/validateSenderFields.js";
+import { NO_INDICATORS_TEXT, NO_INDICATORS_TITLE } from "../utils/scoreBreakdown.js";
 import HighlightedText from "../components/HighlightedText.jsx";
 import RecommendationsList from "../components/RecommendationsList.jsx";
 import Disclaimer from "../components/Disclaimer.jsx";
@@ -27,13 +36,21 @@ import { SAMPLE_OFFER } from "../data/sampleOffer.js";
 
 const MAX_DESCRIPTION = 10000;
 const MAX_FIELD = 200;
-const EMPTY_FORM = { companyName: "", jobTitle: "", jobDescription: "" };
+const EMPTY_FORM = {
+  companyName: "",
+  jobTitle: "",
+  jobDescription: "",
+  recruiterEmail: "",
+  companyWebsite: "",
+};
+const NO_SENDER_ERRORS = { recruiterEmail: "", companyWebsite: "" };
 
 function AnalyzePage() {
   const { showToast } = useToast();
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldError, setFieldError] = useState("");
+  const [senderErrors, setSenderErrors] = useState(NO_SENDER_ERRORS);
   const [submitError, setSubmitError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -60,17 +77,20 @@ function AnalyzePage() {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
     if (name === "jobDescription") setFieldError("");
+    if (name in NO_SENDER_ERRORS) setSenderErrors((current) => ({ ...current, [name]: "" }));
   };
 
   const handleClear = () => {
     setForm(EMPTY_FORM);
     setFieldError("");
+    setSenderErrors(NO_SENDER_ERRORS);
     setSubmitError("");
   };
 
   const handleLoadSample = () => {
-    setForm(SAMPLE_OFFER);
+    setForm({ ...EMPTY_FORM, ...SAMPLE_OFFER });
     setFieldError("");
+    setSenderErrors(NO_SENDER_ERRORS);
     setSubmitError("");
   };
 
@@ -91,6 +111,19 @@ function AnalyzePage() {
       return;
     }
 
+    // Optional sender fields: checked here for quick feedback, and again by the server
+    const newSenderErrors = {
+      recruiterEmail: validateRecruiterEmail(form.recruiterEmail),
+      companyWebsite: validateCompanyWebsite(form.companyWebsite),
+    };
+    if (newSenderErrors.recruiterEmail || newSenderErrors.companyWebsite) {
+      setSenderErrors(newSenderErrors);
+      document
+        .getElementById(newSenderErrors.recruiterEmail ? "recruiterEmail" : "companyWebsite")
+        ?.focus();
+      return;
+    }
+
     isSubmittingRef.current = true;
     setIsLoading(true);
     setSubmitError("");
@@ -100,18 +133,27 @@ function AnalyzePage() {
         companyName: form.companyName.trim(),
         jobTitle: form.jobTitle.trim(),
         jobDescription: description,
+        recruiterEmail: form.recruiterEmail.trim(),
+        companyWebsite: form.companyWebsite.trim(),
       });
       setResult(analysis);
       setSubmittedText(description);
       showToast("Analysis complete and saved to history", "success");
       window.scrollTo({ top: 0 });
     } catch (error) {
-      // Backend validation errors (400): description errors go under the
-      // description field, anything else (company / job title) in the banner.
+      // Backend validation errors (400): description, email and website errors go
+      // under their fields, anything else (company / job title) in the banner.
       if (error.status === 400 && error.errors?.length) {
-        const descriptionErrors = error.errors.filter((message) => message.includes("jobDescription"));
-        const otherErrors = error.errors.filter((message) => !message.includes("jobDescription"));
+        const forField = (field) => error.errors.filter((message) => message.includes(field));
+        const descriptionErrors = forField("jobDescription");
+        const otherErrors = error.errors.filter(
+          (message) => !/jobDescription|recruiterEmail|companyWebsite/.test(message)
+        );
         if (descriptionErrors.length) setFieldError(descriptionErrors.join(" "));
+        setSenderErrors({
+          recruiterEmail: forField("recruiterEmail").join(" "),
+          companyWebsite: forField("companyWebsite").join(" "),
+        });
         if (otherErrors.length) setSubmitError(otherErrors.join(" "));
       } else {
         setSubmitError(error.message);
@@ -151,6 +193,7 @@ function AnalyzePage() {
         <AnalyzeForm
           form={form}
           fieldError={fieldError}
+          senderErrors={senderErrors}
           submitError={submitError}
           isLoading={isLoading}
           descriptionRef={descriptionRef}
@@ -169,6 +212,7 @@ function AnalyzePage() {
 function AnalyzeForm({
   form,
   fieldError,
+  senderErrors,
   submitError,
   isLoading,
   descriptionRef,
@@ -206,6 +250,30 @@ function AnalyzeForm({
             onChange={onChange}
             placeholder="e.g. Software Developer Intern"
             disabled={isLoading}
+          />
+          <TextField
+            id="recruiterEmail"
+            label="Recruiter email"
+            value={form.recruiterEmail}
+            onChange={onChange}
+            placeholder="e.g. priya@acme.com"
+            disabled={isLoading}
+            type="email"
+            inputMode="email"
+            maxLength={254}
+            error={senderErrors.recruiterEmail}
+            hint="Compared with the website domain. Not stored."
+          />
+          <TextField
+            id="companyWebsite"
+            label="Company website"
+            value={form.companyWebsite}
+            onChange={onChange}
+            placeholder="e.g. https://acme.com"
+            disabled={isLoading}
+            inputMode="url"
+            error={senderErrors.companyWebsite}
+            hint="Checked offline only; it is never opened. Not stored."
           />
         </div>
 
@@ -272,7 +340,21 @@ function AnalyzeForm({
   );
 }
 
-function TextField({ id, label, value, onChange, placeholder, disabled }) {
+function TextField({
+  id,
+  label,
+  value,
+  onChange,
+  placeholder,
+  disabled,
+  type = "text",
+  inputMode,
+  maxLength = MAX_FIELD,
+  error = "",
+  hint = "",
+}) {
+  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ");
+
   return (
     <div>
       <label htmlFor={id} className="text-sm font-medium text-slate-800">
@@ -281,15 +363,33 @@ function TextField({ id, label, value, onChange, placeholder, disabled }) {
       <input
         id={id}
         name={id}
-        type="text"
+        type={type}
+        inputMode={inputMode}
         value={value}
         onChange={onChange}
-        maxLength={MAX_FIELD}
+        maxLength={maxLength}
         placeholder={placeholder}
         disabled={disabled}
         autoComplete="off"
-        className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-50"
+        aria-invalid={Boolean(error)}
+        aria-describedby={describedBy || undefined}
+        className={`mt-1.5 block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:bg-slate-50 ${
+          error
+            ? "border-red-400 focus:border-red-500 focus:ring-red-200"
+            : "border-slate-300 focus:border-primary focus:ring-indigo-200"
+        }`}
       />
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1 text-xs text-slate-500">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={`${id}-error`} className="mt-1.5 flex items-center gap-1.5 text-sm text-red-700">
+          <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -312,15 +412,20 @@ function AnalysisResult({ result, text, headingRef, onAnalyzeAnother }) {
               tabIndex={-1}
               className="text-xl font-bold text-slate-900 outline-none sm:text-2xl"
             >
-              Risk score: {result.riskScore} / 100
+              Overall risk score: {result.riskScore} / 100
             </h2>
-            <RiskBadge riskLevel={result.riskLevel} size="lg" />
+            <div className="flex flex-wrap justify-center gap-2 @2xl:justify-start">
+              {result.riskLevel === "Low Risk" && result.transparency?.status === "Insufficient Information" ? (
+                <strong className="rounded-lg bg-amber-50 px-3 py-1 text-amber-900">Verification required</strong>
+              ) : <RiskBadge riskLevel={result.riskLevel} size="lg" />}
+              {result.isSampleContent && <><SampleContentBadge /><strong>This message identifies itself as an example.</strong></>}
+            </div>
             <p className="break-words text-sm text-slate-600">
               <span className="font-semibold text-slate-900">{warningCount}</span> warning{" "}
               {warningCount === 1 ? "sign" : "signs"} detected
               {result.companyName && (
                 <>
-                  {" "}in the offer from{" "}
+                  {" "}in the submission labelled{" "}
                   <span className="font-semibold text-slate-900">{result.companyName}</span>
                 </>
               )}
@@ -338,6 +443,21 @@ function AnalysisResult({ result, text, headingRef, onAnalyzeAnother }) {
             Analyze Another Offer
           </Button>
         </div>
+      </Card>
+
+      {/* How the overall score was calculated */}
+      <Card title="Analysis breakdown" icon={Calculator}>
+        <ScoreBreakdown analysis={result} />
+      </Card>
+
+      {/* Recruitment Transparency Check: employer information completeness */}
+      <Card title="Recruitment Transparency Check" icon={FileSearch}>
+        <TransparencyCheck transparency={result.transparency} headingLevel={3} />
+      </Card>
+
+      {/* Offline email and URL observations */}
+      <Card title="Email and URL observations" icon={AtSign}>
+        <SenderObservations senderAnalysis={result.senderAnalysis} />
       </Card>
 
       {/* Submitted text with highlights */}
@@ -369,10 +489,12 @@ function AnalysisResult({ result, text, headingRef, onAnalyzeAnother }) {
         </h2>
         {warningCount === 0 ? (
           <Card>
-            <div className="flex items-center gap-3 text-sm text-slate-700">
-              <ShieldCheck className="h-6 w-6 text-green-600" aria-hidden="true" />
-              No common scam warning signs were detected. Still verify the company before sharing
-              personal details.
+            <div className="flex items-start gap-3 text-sm text-slate-700">
+              <ShieldCheck className="h-6 w-6 shrink-0 text-green-600" aria-hidden="true" />
+              <div>
+                <p className="font-semibold text-slate-900">{NO_INDICATORS_TITLE}</p>
+                <p>{NO_INDICATORS_TEXT}</p>
+              </div>
             </div>
           </Card>
         ) : (

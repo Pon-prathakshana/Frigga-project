@@ -17,5 +17,7 @@ For any questions, contact us only on WhatsApp.
 
 Regards,
 HR Team
-BrightFuture Global Solutions`,
+BrightFuture Global Solutions
+
+FICTIONAL SAMPLE — NOT AN ACTUAL OFFER`,
 };

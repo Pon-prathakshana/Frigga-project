@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+import { logError } from "../utils/logger.js";
+
 /**
  * Connects to MongoDB with Mongoose.
  *
@@ -23,7 +25,7 @@ export async function connectDB(uri = process.env.MONGO_URI, options = {}) {
 
   // Log problems that happen after the first successful connection
   mongoose.connection.on("error", (error) => {
-    console.error("MongoDB connection error:", error.message);
+    logError("MongoDB connection error", error);
   });
   mongoose.connection.on("disconnected", () => {
     console.warn("MongoDB disconnected");

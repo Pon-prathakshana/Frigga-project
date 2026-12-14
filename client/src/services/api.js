@@ -70,14 +70,35 @@ function normalizeAnalysis(analysis) {
     riskScore: analysis.riskScore ?? score ?? 0,
     warnings: analysis.warnings ?? [],
     recommendations: analysis.recommendations ?? [],
+    // Older saved analyses have no transparency data
+    transparency: analysis.transparency
+      ? {
+          ...analysis.transparency,
+          checks: analysis.transparency.checks ?? [],
+          recommendations: analysis.transparency.recommendations ?? [],
+        }
+      : null,
+    isSampleContent: analysis.isSampleContent ?? false,
+    // Scoring version 2 fields (older records: version 1, nulls)
+    scoringVersion: analysis.scoringVersion ?? 1,
+    suspiciousContentScore: analysis.suspiciousContentScore ?? null,
+    transparencyPenalty: analysis.transparencyPenalty ?? null,
+    senderAnalysis: analysis.senderAnalysis
+      ? { ...analysis.senderAnalysis, observations: analysis.senderAnalysis.observations ?? [] }
+      : null,
   };
 }
 
 // POST /api/analyze
-export async function analyzeOffer({ companyName, jobTitle, jobDescription }) {
+// recruiterEmail and companyWebsite are optional and only sent when filled in.
+export async function analyzeOffer({ companyName, jobTitle, jobDescription, recruiterEmail, companyWebsite }) {
+  const body = { companyName, jobTitle, jobDescription };
+  if (recruiterEmail) body.recruiterEmail = recruiterEmail;
+  if (companyWebsite) body.companyWebsite = companyWebsite;
+
   const data = await request("/analyze", {
     method: "POST",
-    body: JSON.stringify({ companyName, jobTitle, jobDescription }),
+    body: JSON.stringify(body),
   });
   return normalizeAnalysis(data);
 }

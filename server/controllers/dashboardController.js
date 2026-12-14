@@ -1,4 +1,5 @@
 import Analysis from "../models/Analysis.js";
+import { logError } from "../utils/logger.js";
 
 /**
  * GET /api/dashboard/stats
@@ -32,7 +33,7 @@ export const getDashboardStats = async (req, res) => {
 
     return res.status(200).json({ success: true, data });
   } catch (error) {
-    console.error("Error loading dashboard stats:", error);
+    logError("Error loading dashboard stats", error);
     return res.status(500).json({
       success: false,
       message: "Something went wrong while loading the dashboard stats",

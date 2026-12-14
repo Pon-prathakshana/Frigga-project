@@ -1,10 +1,19 @@
 import mongoose from "mongoose";
 
 import Analysis, { toAnalysisResponse } from "../models/Analysis.js";
+import { logError } from "../utils/logger.js";
+
+/**
+ * A MongoDB ObjectId is exactly 24 hexadecimal characters.
+ * (mongoose.isValidObjectId alone also accepts any 12-character string.)
+ */
+export function isValidAnalysisId(id) {
+  return typeof id === "string" && /^[a-f0-9]{24}$/i.test(id) && mongoose.isValidObjectId(id);
+}
 
 // Sends the same 500 response for every database error.
 function sendDatabaseError(res, error, action) {
-  console.error(`Error while ${action}:`, error);
+  logError(`Error while ${action}`, error);
   return res.status(500).json({
     success: false,
     message: `Something went wrong while ${action}`,
@@ -45,7 +54,7 @@ export const getHistory = async (req, res) => {
 export const getHistoryById = async (req, res) => {
   const { id } = req.params;
 
-  if (!mongoose.isValidObjectId(id)) {
+  if (!isValidAnalysisId(id)) {
     return sendInvalidId(res);
   }
 
@@ -69,7 +78,7 @@ export const getHistoryById = async (req, res) => {
 export const deleteHistoryById = async (req, res) => {
   const { id } = req.params;
 
-  if (!mongoose.isValidObjectId(id)) {
+  if (!isValidAnalysisId(id)) {
     return sendInvalidId(res);
   }
 

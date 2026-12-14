@@ -3,6 +3,11 @@ import { Building2, Briefcase, CalendarClock, Lock } from "lucide-react";
 import RiskGauge from "./RiskGauge.jsx";
 import RiskBadge from "./RiskBadge.jsx";
 import WarningCard from "./WarningCard.jsx";
+import TransparencyCheck from "./TransparencyCheck.jsx";
+import SampleContentBadge from "./SampleContentBadge.jsx";
+import ScoreBreakdown from "./ScoreBreakdown.jsx";
+import SenderObservations from "./SenderObservations.jsx";
+import { NO_INDICATORS_TEXT, NO_INDICATORS_TITLE } from "../utils/scoreBreakdown.js";
 import RecommendationsList from "./RecommendationsList.jsx";
 import Disclaimer from "./Disclaimer.jsx";
 import { formatDateTime } from "../utils/formatDate.js";
@@ -20,7 +25,10 @@ function AnalysisDetails({ analysis }) {
       <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
         <RiskGauge score={analysis.riskScore} riskLevel={analysis.riskLevel} size={128} />
         <div className="space-y-3 text-center sm:text-left">
-          <RiskBadge riskLevel={analysis.riskLevel} size="lg" />
+          <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
+            <RiskBadge riskLevel={analysis.riskLevel} size="lg" />
+            {analysis.isSampleContent && <SampleContentBadge />}
+          </div>
           <p className="text-sm font-medium text-slate-700">
             {warningCount} warning {warningCount === 1 ? "sign" : "signs"} detected
           </p>
@@ -38,11 +46,32 @@ function AnalysisDetails({ analysis }) {
         phrases are redacted.
       </p>
 
+      {/* How the score was calculated (version 1 records show a short note) */}
+      <section className="@container">
+        <h3 className="mb-3 font-semibold text-slate-900">Analysis breakdown</h3>
+        <ScoreBreakdown analysis={analysis} />
+      </section>
+
+      {/* Recruitment Transparency Check: employer information completeness */}
+      <section>
+        <h3 className="mb-3 font-semibold text-slate-900">Recruitment Transparency Check</h3>
+        <TransparencyCheck transparency={analysis.transparency} headingLevel={4} />
+      </section>
+
+      {/* Offline email and URL observations (domains are not stored) */}
+      <section className="@container">
+        <h3 className="mb-3 font-semibold text-slate-900">Email and URL observations</h3>
+        <SenderObservations senderAnalysis={analysis.senderAnalysis} />
+      </section>
+
       {/* Warnings */}
       <section>
         <h3 className="mb-3 font-semibold text-slate-900">Warning signs</h3>
         {warningCount === 0 ? (
-          <p className="text-sm text-slate-600">No warning signs were detected in this offer.</p>
+          <p className="text-sm text-slate-600">
+            <span className="font-semibold text-slate-900">{NO_INDICATORS_TITLE}.</span>{" "}
+            {NO_INDICATORS_TEXT}
+          </p>
         ) : (
           <div className="space-y-3">
             {analysis.warnings.map((warning) => (
